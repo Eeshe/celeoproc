@@ -12,10 +12,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,8 +29,10 @@ import me.eeshe.celeoproc.model.ElectricityStatusEmbed;
 import me.eeshe.celeoproc.model.OutageStats;
 import me.eeshe.celeoproc.model.PowerOutageLog;
 import me.eeshe.celeoproc.model.PowerOutageStats;
+import me.eeshe.celeoproc.model.UserElectricityStatus;
 import me.eeshe.celeoproc.model.UserOutageStats;
 import me.eeshe.celeoproc.repository.PowerOutageLogRepository;
+import me.eeshe.celeoproc.repository.UserElectricityStatusRepository;
 import me.eeshe.celeoproc.service.ElectricityStatusEmbedService;
 import me.eeshe.celeoproc.support.StubNicknameResolver;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
@@ -44,6 +48,7 @@ class PowerOutageLogServiceImplTest {
     private static final LocalDate RANGE_END = LocalDate.of(2025, 5, 10);
 
     private StubPowerOutageLogRepository repository;
+    private StubUserElectricityStatusRepository userElectricityStatusRepository;
     private StubElectricityStatusEmbedService electricityStatusEmbedService;
     private StubNicknameResolver nicknameResolver;
     private PowerOutageLogServiceImpl service;
@@ -54,10 +59,11 @@ class PowerOutageLogServiceImplTest {
         appSettings.load();
 
         repository = new StubPowerOutageLogRepository();
+        userElectricityStatusRepository = new StubUserElectricityStatusRepository();
         electricityStatusEmbedService = new StubElectricityStatusEmbedService();
         nicknameResolver = new StubNicknameResolver();
-        service = new PowerOutageLogServiceImpl(repository, electricityStatusEmbedService, nicknameResolver,
-                appSettings);
+        service = new PowerOutageLogServiceImpl(repository, userElectricityStatusRepository,
+                electricityStatusEmbedService, nicknameResolver, appSettings);
     }
 
     @Test
@@ -211,6 +217,7 @@ class PowerOutageLogServiceImplTest {
     @Test
     void updatePowerOutageConvertsInputsToConfiguredTimezone() {
         final PowerOutageLog log = log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z");
+        repository.stored.put(log.id(), log);
 
         final PowerOutageLog updated = service.updatePowerOutage(log,
                 LocalDateTime.of(2025, 5, 6, 10, 0),
@@ -222,6 +229,95 @@ class PowerOutageLogServiceImplTest {
         assertEquals(log.id(), updated.id());
         assertEquals(log.userId(), updated.userId());
         assertEquals(updated, repository.lastSaved);
+    }
+
+    @Test
+    void isLatestPowerOutageLogComparesNewestElectricityOut() {
+        final PowerOutageLog older = log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z");
+        final PowerOutageLog newer = log(1L, "2025-05-07T10:00:00Z", "2025-05-07T12:00:00Z");
+        final PowerOutageLog otherUser = log(2L, "2025-05-08T10:00:00Z", "2025-05-08T12:00:00Z");
+        repository.stored.put(older.id(), older);
+        repository.stored.put(newer.id(), newer);
+        repository.stored.put(otherUser.id(), otherUser);
+
+        assertTrue(service.isLatestPowerOutageLog(newer));
+        assertTrue(service.isLatestPowerOutageLog(otherUser));
+        assertFalse(service.isLatestPowerOutageLog(older));
+    }
+
+    @Test
+    void isLatestPowerOutageLogIsFalseWithoutStoredLogs() {
+        assertFalse(service.isLatestPowerOutageLog(log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z")));
+    }
+
+    @Test
+    void updatePowerOutageSyncsStatusWhenLogIsLatest() {
+        final PowerOutageLog log = log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z");
+        repository.stored.put(log.id(), log);
+        final Instant estimate = Instant.parse("2025-05-06T14:00:00Z");
+        final Instant lastReminderAt = Instant.parse("2025-05-06T10:05:00Z");
+        userElectricityStatusRepository.stored.put(1L, new UserElectricityStatus(1L,
+                log.electricityIn(), log.electricityOut(), estimate, lastReminderAt));
+
+        service.updatePowerOutage(log,
+                LocalDateTime.of(2025, 5, 6, 10, 30),
+                LocalDateTime.of(2025, 5, 6, 13, 0));
+
+        final UserElectricityStatus status = userElectricityStatusRepository.lastSaved;
+        // America/New_York is UTC-4 during this date (EDT).
+        assertEquals(Instant.parse("2025-05-06T14:30:00Z"), status.getElectricityOut());
+        assertEquals(Instant.parse("2025-05-06T17:00:00Z"), status.getElectricityIn());
+        assertEquals(estimate, status.getElectricityInEstimate());
+        assertEquals(lastReminderAt, status.getLastReminderAt());
+    }
+
+    @Test
+    void updatePowerOutageRefreshesParticipantEmbedsOfLatestLog() {
+        final PowerOutageLog log = log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z");
+        repository.stored.put(log.id(), log);
+        userElectricityStatusRepository.stored.put(1L, new UserElectricityStatus(1L));
+        electricityStatusEmbedService.addEmbed(guildEmbed(GUILD_ID, 1L, 2L));
+
+        service.updatePowerOutage(log,
+                LocalDateTime.of(2025, 5, 6, 10, 0),
+                LocalDateTime.of(2025, 5, 6, 12, 0));
+
+        assertEquals(1, electricityStatusEmbedService.updateCalls);
+    }
+
+    @Test
+    void updatePowerOutageKeepsStatusWhenLogIsNotLatest() {
+        final PowerOutageLog older = log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z");
+        final PowerOutageLog newer = log(1L, "2025-05-07T10:00:00Z", "2025-05-07T12:00:00Z");
+        repository.stored.put(older.id(), older);
+        repository.stored.put(newer.id(), newer);
+        final UserElectricityStatus status = new UserElectricityStatus(1L,
+                newer.electricityIn(), newer.electricityOut(), null, null);
+        userElectricityStatusRepository.stored.put(1L, status);
+        electricityStatusEmbedService.addEmbed(guildEmbed(GUILD_ID, 1L));
+
+        service.updatePowerOutage(older,
+                LocalDateTime.of(2025, 5, 6, 10, 0),
+                LocalDateTime.of(2025, 5, 6, 12, 0));
+
+        assertNull(userElectricityStatusRepository.lastSaved);
+        assertEquals(0, electricityStatusEmbedService.updateCalls);
+        assertEquals(newer.electricityOut(), status.getElectricityOut());
+        assertEquals(newer.electricityIn(), status.getElectricityIn());
+    }
+
+    @Test
+    void updatePowerOutageSkipsStatusWithoutStoredStatusRow() {
+        final PowerOutageLog log = log(1L, "2025-05-06T10:00:00Z", "2025-05-06T12:00:00Z");
+        repository.stored.put(log.id(), log);
+        electricityStatusEmbedService.addEmbed(guildEmbed(GUILD_ID, 1L));
+
+        service.updatePowerOutage(log,
+                LocalDateTime.of(2025, 5, 6, 10, 0),
+                LocalDateTime.of(2025, 5, 6, 12, 0));
+
+        assertNull(userElectricityStatusRepository.lastSaved);
+        assertEquals(0, electricityStatusEmbedService.updateCalls);
     }
 
     @Test
@@ -296,6 +392,13 @@ class PowerOutageLogServiceImplTest {
         }
 
         @Override
+        public Optional<PowerOutageLog> getLatestPowerOutageLog(final long userId) {
+            return stored.values().stream()
+                    .filter(log -> log.userId() == userId)
+                    .max(Comparator.comparing(PowerOutageLog::electricityOut));
+        }
+
+        @Override
         public Optional<PowerOutageLog> getById(final UUID id) {
             return Optional.ofNullable(stored.get(id));
         }
@@ -313,8 +416,49 @@ class PowerOutageLogServiceImplTest {
         }
     }
 
+    private static final class StubUserElectricityStatusRepository implements UserElectricityStatusRepository {
+        private final Map<Long, UserElectricityStatus> stored = new HashMap<>();
+        private UserElectricityStatus lastSaved;
+
+        @Override
+        public void initialize() throws SQLException {
+        }
+
+        @Override
+        public void shutdown() throws SQLException {
+        }
+
+        @Override
+        public void save(final UserElectricityStatus status) {
+            stored.put(status.getUserId(), status);
+            lastSaved = status;
+        }
+
+        @Override
+        public Optional<UserElectricityStatus> get(final long userId) {
+            return Optional.ofNullable(stored.get(userId));
+        }
+
+        @Override
+        public List<UserElectricityStatus> get(final Collection<Long> userIds) {
+            if (userIds == null) {
+                return List.of();
+            }
+            return userIds.stream()
+                    .map(stored::get)
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+
+        @Override
+        public List<UserElectricityStatus> getPendingReminders(final Instant lastReminderOrBefore) {
+            return List.of();
+        }
+    }
+
     private static final class StubElectricityStatusEmbedService implements ElectricityStatusEmbedService {
         private final List<ElectricityStatusEmbed> embeds = new ArrayList<>();
+        private int updateCalls;
 
         private void addEmbed(final ElectricityStatusEmbed embed) {
             embeds.add(embed);
@@ -346,6 +490,7 @@ class PowerOutageLogServiceImplTest {
 
         @Override
         public boolean updateElectricityStatusEmbed(final ElectricityStatusEmbed statusEmbed) {
+            updateCalls++;
             return true;
         }
 

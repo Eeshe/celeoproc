@@ -16,14 +16,19 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import me.eeshe.celeoproc.config.AppSettings;
 import me.eeshe.celeoproc.model.ElectricityStatusEmbed;
 import me.eeshe.celeoproc.model.OutageExtreme;
 import me.eeshe.celeoproc.model.OutageStats;
 import me.eeshe.celeoproc.model.PowerOutageLog;
 import me.eeshe.celeoproc.model.PowerOutageStats;
+import me.eeshe.celeoproc.model.UserElectricityStatus;
 import me.eeshe.celeoproc.model.UserOutageStats;
 import me.eeshe.celeoproc.repository.PowerOutageLogRepository;
+import me.eeshe.celeoproc.repository.UserElectricityStatusRepository;
 import me.eeshe.celeoproc.service.ElectricityStatusEmbedService;
 import me.eeshe.celeoproc.service.NicknameResolver;
 import me.eeshe.celeoproc.service.PowerOutageLogService;
@@ -31,23 +36,29 @@ import me.eeshe.celeoproc.util.DurationFormatter;
 import me.eeshe.celeoproc.util.TimestampFormatter;
 
 public final class PowerOutageLogServiceImpl implements PowerOutageLogService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(PowerOutageLogServiceImpl.class);
+
     private static final Comparator<UserOutageStats> USER_STATS_ORDER = Comparator
             .comparing(UserOutageStats::totalTime, Comparator.reverseOrder())
             .thenComparing(UserOutageStats::logAmount, Comparator.reverseOrder())
             .thenComparing(UserOutageStats::nickname);
 
     private final PowerOutageLogRepository powerOutageLogRepository;
+    private final UserElectricityStatusRepository userElectricityStatusRepository;
     private final ElectricityStatusEmbedService electricityStatusEmbedService;
     private final NicknameResolver nicknameResolver;
     private final AppSettings appSettings;
 
     public PowerOutageLogServiceImpl(
             final PowerOutageLogRepository powerOutageLogRepository,
+            final UserElectricityStatusRepository userElectricityStatusRepository,
             final ElectricityStatusEmbedService electricityStatusEmbedService,
             final NicknameResolver nicknameResolver,
             final AppSettings appSettings) {
         this.powerOutageLogRepository = Objects.requireNonNull(powerOutageLogRepository,
                 "PowerOutageLogRepository must not be null");
+        this.userElectricityStatusRepository = Objects.requireNonNull(userElectricityStatusRepository,
+                "UserElectricityStatusRepository must not be null");
         this.electricityStatusEmbedService = Objects.requireNonNull(electricityStatusEmbedService,
                 "ElectricityStatusEmbedService must not be null");
         this.nicknameResolver = Objects.requireNonNull(nicknameResolver, "NicknameResolver must not be null");
@@ -109,6 +120,15 @@ public final class PowerOutageLogServiceImpl implements PowerOutageLogService {
     }
 
     @Override
+    public boolean isLatestPowerOutageLog(final PowerOutageLog log) {
+        Objects.requireNonNull(log, "PowerOutageLog must not be null");
+
+        return powerOutageLogRepository.getLatestPowerOutageLog(log.userId())
+                .map(latest -> latest.id().equals(log.id()))
+                .orElse(false);
+    }
+
+    @Override
     public PowerOutageLog updatePowerOutage(
             final PowerOutageLog log,
             final LocalDateTime electricityOut,
@@ -123,8 +143,39 @@ public final class PowerOutageLogServiceImpl implements PowerOutageLogService {
                 log.userId(),
                 electricityOut.atZone(timezone).toInstant(),
                 electricityIn.atZone(timezone).toInstant());
+
+        // Resolved before the update is persisted, so the ordering being compared is
+        // the one the user saw when they edited the log.
+        final boolean latestLog = isLatestPowerOutageLog(log);
         powerOutageLogRepository.update(updatedLog);
+        if (latestLog) {
+            syncElectricityStatus(updatedLog);
+        }
         return updatedLog;
+    }
+
+    /**
+     * Mirrors the timestamps of an edited log into the user's stored electricity
+     * status and refreshes the electricity status embeds listing the user, so they
+     * stop showing the pre-edit timestamps.
+     *
+     * @param log edited log that became the user's source of truth
+     */
+    private void syncElectricityStatus(final PowerOutageLog log) {
+        final Optional<UserElectricityStatus> statusOptional = userElectricityStatusRepository.get(log.userId());
+        if (statusOptional.isEmpty()) {
+            LOGGER.warn("Cannot sync the electricity status of user '{}': no stored status for log '{}'",
+                    log.userId(), log.id());
+            return;
+        }
+        final UserElectricityStatus status = statusOptional.get();
+        status.setElectricityOut(log.electricityOut());
+        status.setElectricityIn(log.electricityIn());
+        userElectricityStatusRepository.save(status);
+
+        for (final ElectricityStatusEmbed statusEmbed : electricityStatusEmbedService.getByParticipantId(log.userId())) {
+            electricityStatusEmbedService.updateElectricityStatusEmbed(statusEmbed);
+        }
     }
 
     @Override
