@@ -49,6 +49,16 @@ public interface PowerOutageLogRepository extends Repository {
     Optional<PowerOutageLog> getPreviousCompletedPowerOutageLog(long userId, Instant beforeInstant);
 
     /**
+     * Returns the newest log of the given user by electricity out, regardless of
+     * whether the outage has already ended. Used to decide whether editing a log
+     * must also update the user's electricity status.
+     *
+     * @param userId Discord user id the outage belongs to
+     * @return the newest log, or an empty optional when the user has none
+     */
+    Optional<PowerOutageLog> getLatestPowerOutageLog(long userId);
+
+    /**
      * @param id id of the log to look up
      * @return the stored log with the given id, or an empty optional when none
      *         exists

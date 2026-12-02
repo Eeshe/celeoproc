@@ -42,6 +42,13 @@ public interface PowerOutageLogService {
     Optional<PowerOutageLog> getPreviousCompletedPowerOutageLog(long userId, Instant beforeInstant);
 
     /**
+     * @param log log to check
+     * @return {@code true} when the given log is the stored log of its user whose
+     *         electricity out is the newest
+     */
+    boolean isLatestPowerOutageLog(PowerOutageLog log);
+
+    /**
      * Overwrites the stored log with the same id, persisting all of its fields.
      *
      * @param log log to update
@@ -67,6 +74,12 @@ public interface PowerOutageLogService {
     /**
      * Overwrites the timestamps of an existing log. Both inputs are interpreted in
      * the timezone configured in {@code AppSettings}.
+     *
+     * <p>
+     * When the edited log is the user's newest log, the user's stored electricity
+     * status is kept in sync with it and their electricity status embeds are
+     * refreshed, so the embeds do not keep showing the original timestamps.
+     * Deleting a log never touches the electricity status.
      *
      * @param log            log to update
      * @param electricityOut new moment the user's electricity went out

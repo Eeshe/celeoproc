@@ -126,7 +126,7 @@ public final class Bot {
         this.powerOutageRegistryMessageService = new PowerOutageRegistryMessageServiceImpl(
                 powerOutageRegistryMessageRepository);
         this.powerOutageLogService = new PowerOutageLogServiceImpl(powerOutageLogRepository,
-                electricityStatusEmbedService, nicknameResolver, appSettings);
+                userElectricityStatusRepository, electricityStatusEmbedService, nicknameResolver, appSettings);
         this.electricityRegistryService = new ElectricityRegistryServiceImpl(registryChannelService,
                 powerOutageRegistryMessageService, messageService,
                 nicknameResolver, powerOutageLogService, bot, interactionExecutor);

@@ -91,6 +91,16 @@ public final class PowerOutageLogRepositoryImpl implements PowerOutageLogReposit
             COLUMN_ELECTRICITY_OUT,
             COLUMN_ELECTRICITY_OUT);
 
+    private static final String GET_LATEST_SQL = """
+            SELECT %s FROM %s
+            WHERE %s = ?
+            ORDER BY %s DESC
+            LIMIT 1""".formatted(
+            SELECT_COLUMNS,
+            TABLE,
+            COLUMN_USER_ID,
+            COLUMN_ELECTRICITY_OUT);
+
     private static final String GET_BY_ID_SQL = "SELECT %s FROM %s WHERE %s = ?".formatted(
             SELECT_COLUMNS,
             TABLE,
@@ -202,6 +212,23 @@ public final class PowerOutageLogRepositoryImpl implements PowerOutageLogReposit
             }
         } catch (final SQLException exception) {
             LOGGER.error("Failed to load previous completed power outage log for user '{}'", userId, exception);
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<PowerOutageLog> getLatestPowerOutageLog(final long userId) {
+        try (Connection connection = database.getConnection();
+                PreparedStatement statement = connection.prepareStatement(GET_LATEST_SQL)) {
+            statement.setLong(1, userId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return Optional.of(mapRow(resultSet));
+                }
+            }
+        } catch (final SQLException exception) {
+            LOGGER.error("Failed to load latest power outage log for user '{}'", userId, exception);
         }
         return Optional.empty();
     }

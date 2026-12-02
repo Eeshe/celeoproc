@@ -107,3 +107,16 @@ JDA (Discord Bot API): https://docs.jda.wiki/index.html
   `POSTGRES_PORT` stays client-side, and because none of these are libpq names
   `psql` inside `db` still needs explicit `-U`/`-d` (the healthcheck uses
   `$$POSTGRES_USER`/`$$POSTGRES_DB`).
+- **Why does `PowerOutageLogServiceImpl` depend on
+  `UserElectricityStatusRepository` instead of `UserElectricityStatusService`?**
+  Editing a log must keep the edited user's `UserElectricityStatus` in sync
+  (newest log only, compared by `electricity_out` *before* the edit is
+  persisted, per `isLatestPowerOutageLog`). The obvious collaborator would be
+  `UserElectricityStatusService`, but `UserElectricityStatusServiceImpl` already
+  takes `PowerOutageLogService` in its constructor, so that edge would close a
+  cycle. The repository is therefore the correct dependency. Consequences:
+  `syncElectricityStatus` has to do the embed refresh itself
+  (`getByParticipantId` + `updateElectricityStatusEmbed`, both non-blocking),
+  a missing status row is only logged as a warning, and only
+  `updatePowerOutage` runs this sync — `update(...)` (used to complete a log from
+  `setUserElectricityIn`) and `delete(...)` must never touch the status.
