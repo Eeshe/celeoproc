@@ -285,7 +285,8 @@ public final class PostStatsCommand implements BotCommand {
                 "total_power_outage_time", DurationFormatter.format(user.totalTime()),
                 "average_power_outage_time", DurationFormatter.format(user.averageTime()),
                 "longest_power_outage_time", DurationFormatter.format(user.longestTime()),
-                "shortest_power_outage_time", DurationFormatter.format(user.shortestTime())));
+                "shortest_power_outage_time", DurationFormatter.format(user.shortestTime()),
+                "user_plugin_percentage", String.valueOf(user.plugInPercentage())));
     }
 
     private String readOption(final SlashCommandInteractionEvent event, final Message optionName) {

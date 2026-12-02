@@ -60,7 +60,7 @@
   "electricity_stats_server_shortest": "Ida de luz más corta: {nickname} **{shortest_power_outage_time}**",
   "electricity_stats_server_award": "🏆 Premio Celeoproc 🏆: {nickname} ({user_total_power_outages} idas de luz, para un total de **{user_total_power_outage_time}**)",
   "electricity_stats_server_user_header": "## Estadísticas Individuales",
-  "electricity_stats_server_user_entry": "### {user_nickname}\nIdas de luz registradas: **{user_log_amount}**\nTiempo total sin luz: **{total_power_outage_time}**\nTiempo promedio por ida de luz: **{average_power_outage_time}**\nIda de luz más larga: **{longest_power_outage_time}**\nIda de luz más corta: **{shortest_power_outage_time}**",
+  "electricity_stats_server_user_entry": "### {user_nickname}\nIdas de luz registradas: **{user_log_amount}**\nTiempo total sin luz: **{total_power_outage_time}**\nTiempo promedio por ida de luz: **{average_power_outage_time}**\nIda de luz más larga: **{longest_power_outage_time}**\nIda de luz más corta: **{shortest_power_outage_time}**\n% de enchufado: **{user_plugin_percentage}%**",
   "electricity_stats_global_title": "Estadísticas Globales de Luz",
   "electricity_stats_global_total_outages": "Idas de Luz totales: {log_amount}",
   "electricity_stats_global_total_time": "Tiempo total sin luz: **{total_power_outage_time}**",

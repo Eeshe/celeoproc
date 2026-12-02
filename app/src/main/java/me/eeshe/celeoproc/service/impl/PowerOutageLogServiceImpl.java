@@ -228,11 +228,37 @@ public final class PowerOutageLogServiceImpl implements PowerOutageLogService {
                     summary.totalTime(),
                     averageTime,
                     computeLogDuration(summary.longest()),
-                    computeLogDuration(summary.shortest())));
+                    computeLogDuration(summary.shortest()),
+                    0));
         }
 
         userStats.sort(USER_STATS_ORDER);
-        return userStats;
+        final Duration baseline = userStats.getFirst().totalTime();
+        return userStats.stream()
+                .map(user -> user.withPlugInPercentage(computePlugInPercentage(user.totalTime(), baseline)))
+                .toList();
+    }
+
+    /**
+     * Scales the user's total outage time against the award winner's, so the
+     * award winner scores {@code 0} and a user without any outage time scores
+     * {@code 100}. When nobody spent any time without power every user scores
+     * {@code 100}.
+     *
+     * @param totalTime user's total outage time
+     * @param baseline  award winner's total outage time
+     * @return plug-in score between {@code 0} and {@code 100}
+     */
+    private static int computePlugInPercentage(final Duration totalTime, final Duration baseline) {
+        if (baseline.isZero() || baseline.isNegative()) {
+            return 100;
+        }
+        final long baselineMillis = baseline.toMillis();
+        if (baselineMillis <= 0) {
+            return 100;
+        }
+        final long percentage = Math.round(100.0d * Math.max(0L, totalTime.toMillis()) / baselineMillis);
+        return (int) Math.max(0L, Math.min(100L, 100L - percentage));
     }
 
     /**

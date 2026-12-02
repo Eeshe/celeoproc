@@ -61,7 +61,7 @@
   "electricity_stats_server_shortest": "Shortest Power Outage: {nickname} **{shortest_power_outage_time}**",
   "electricity_stats_server_award": "🏆 Celeoproc Award 🏆: {nickname} ({user_total_power_outages} power outages, for a total of **{user_total_power_outage_time}**)",
   "electricity_stats_server_user_header": "## User Stats",
-  "electricity_stats_server_user_entry": "### {user_nickname}\nRegistered Power Outages: **{user_log_amount}**\nTotal Power Outage Time: **{total_power_outage_time}**\nAverage Power Outage Time: **{average_power_outage_time}**\nLongest Power Outage Time: **{longest_power_outage_time}**\nShortest Power Outage Time: **{shortest_power_outage_time}**",
+  "electricity_stats_server_user_entry": "### {user_nickname}\nRegistered Power Outages: **{user_log_amount}**\nTotal Power Outage Time: **{total_power_outage_time}**\nAverage Power Outage Time: **{average_power_outage_time}**\nLongest Power Outage Time: **{longest_power_outage_time}**\nShortest Power Outage Time: **{shortest_power_outage_time}**\nPlug-in %: **{user_plugin_percentage}%**",
   "electricity_stats_global_title": "Global Electricity Stats",
   "electricity_stats_global_total_outages": "Total Power Outages: {log_amount}",
   "electricity_stats_global_total_time": "Total Power Outage Time: **{total_power_outage_time}**",

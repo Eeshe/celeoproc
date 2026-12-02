@@ -98,6 +98,8 @@ class PowerOutageLogServiceImplTest {
         assertEquals(Duration.ofMinutes(30), server.shortestOutage().duration());
         assertEquals(2, server.userStats().size());
         assertEquals(Duration.ofHours(2).plusMinutes(30), server.awardWinner().totalTime());
+        assertEquals(0, server.awardWinner().plugInPercentage());
+        assertEquals(60, server.userStats().get(1).plugInPercentage());
 
         assertEquals(List.of(userOneLong, userOneShort, userTwo), stats.serverLogs());
 
@@ -154,6 +156,52 @@ class PowerOutageLogServiceImplTest {
 
         assertEquals(0, stats.global().logAmount());
         assertTrue(stats.global().userStats().isEmpty());
+    }
+
+    @Test
+    void getWithinRangeComputesPlugInPercentage() {
+        electricityStatusEmbedService.addEmbed(guildEmbed(GUILD_ID, 1L, 2L));
+        repository.result = List.of(
+                log(1L, "2025-05-06T00:00:00Z", "2025-05-08T02:00:00Z"),
+                log(2L, "2025-05-06T00:00:00Z", "2025-05-07T01:00:00Z"));
+
+        final List<UserOutageStats> userStats = service.getWithinRange(GUILD_ID, RANGE_START, RANGE_END)
+                .server()
+                .userStats();
+
+        assertEquals(List.of(0, 50),
+                userStats.stream().map(UserOutageStats::plugInPercentage).toList());
+    }
+
+    @Test
+    void getWithinRangeRoundsPlugInPercentage() {
+        electricityStatusEmbedService.addEmbed(guildEmbed(GUILD_ID, 1L, 2L));
+        repository.result = List.of(
+                log(1L, "2025-05-06T00:00:00Z", "2025-05-06T02:00:00Z"),
+                log(2L, "2025-05-06T00:00:00Z", "2025-05-06T00:30:00Z"));
+
+        final List<UserOutageStats> userStats = service.getWithinRange(GUILD_ID, RANGE_START, RANGE_END)
+                .server()
+                .userStats();
+
+        assertEquals(List.of(0, 75),
+                userStats.stream().map(UserOutageStats::plugInPercentage).toList());
+    }
+
+    @Test
+    void getWithinRangeGivesFullPlugInPercentageWhenBaselineIsZero() {
+        electricityStatusEmbedService.addEmbed(guildEmbed(GUILD_ID, 1L, 2L));
+        repository.result = List.of(
+                log(1L, "2025-05-06T00:00:00Z", "2025-05-06T00:00:00Z"),
+                log(2L, "2025-05-07T00:00:00Z", "2025-05-07T00:00:00Z"));
+
+        final List<UserOutageStats> userStats = service.getWithinRange(GUILD_ID, RANGE_START, RANGE_END)
+                .server()
+                .userStats();
+
+        assertEquals(2, userStats.size());
+        assertEquals(List.of(100, 100),
+                userStats.stream().map(UserOutageStats::plugInPercentage).toList());
     }
 
     @Test
